@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f3">
+  <meta name="description" content="医熙照护管理后台演示，覆盖护工、订单、上门服务、售后和数据报表。">
+  <title>医熙照护 · 运营管理后台</title>
+  <link rel="icon" href="./assets/favicon.png">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="侧边导航"></aside>
+    <div class="workspace">
+      <header id="topbar" class="topbar"></header>
+      <main id="content" class="content" tabindex="-1"></main>
+      <footer class="footer"><span>© 2026 HEALUX 医熙照护</span><span>演示环境 · 数据仅保存在此浏览器</span></footer>
+    </div>
+  </div>
+  <dialog id="detail" class="drawer" aria-labelledby="detail-title"></dialog>
+  <dialog id="modal" class="modal" aria-labelledby="modal-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
