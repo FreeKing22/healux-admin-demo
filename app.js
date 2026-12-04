@@ -4,6 +4,9 @@ import { pages, filterDefaults, dashboard, listPage, listResults, reportData, re
 import { detailCollections, renderDetail } from './details.js';
 import { operationForm, applyOperation, demoTimestamp } from './operations.js';
 
+import {prepare,access,confirmDue} from './phase.js';
+import {dispatchPage,settingsPage,platformDialog} from './platform.js';
+let queueTab='urgent';
 const DATA_KEY = 'healux-admin-demo-data-v1';
 const ROLE_KEY = 'healux-admin-demo-role-v1';
 const roles = { operator: '运营人员', admin: '平台管理员' };
@@ -28,8 +31,13 @@ function readState() {
     return null;
   }
 }
-let state = readState() || makeSeed();
-let role = stored(ROLE_KEY) === 'admin' ? 'admin' : 'operator';
+let state = confirmDue(prepare(readState() || makeSeed()));
+let role = stored(ROLE_KEY) || 'operator';
+if(!state.accounts.some(a=>a.id===role && a.active)) role=state.accounts.find(a=>a.active).id;
+const can=p=>access(state,role).powers.includes(p);
+const visible=p=>access(state,role).menus.includes(p);
+const actor=()=>state.accounts.find(a=>a.id===role)?.name || '';
+const detailMenu={caregiver:'caregivers',order:'orders',visit:'visits',case:'service',refund:'service'};
 let filters = structuredClone(filterDefaults);
 let activePage;
 let activeDetail;
@@ -39,10 +47,10 @@ let mobileOpen = false;
 
 function currentPage() {
   const requested = location.hash.slice(1);
-  return Object.hasOwn(pages, requested) && (requested !== 'reports' || role === 'admin') ? requested : 'dashboard';
+  return Object.hasOwn(pages, requested) && visible(requested) ? requested : access(state,role).menus[0] || 'locked';
 }
 function goTo(next, filter, date) {
-  if (next === 'reports' && role !== 'admin') return;
+  if (!visible(next)) return;
   if (filter || date) {
     filters[next] = { ...filterDefaults[next], ...(filter ? { tab: filter } : {}) };
     if (next === 'visits' && date) filters[next].date = date;
@@ -61,28 +69,34 @@ function navigation() {
   const nav = route => `<a class="nav-link" href="#${route}" ${activePage === route ? 'aria-current="page"' : ''}>${icon(pages[route].icon)}${pages[route].label}</a>`;
   return `<a class="brand" href="#dashboard" aria-label="医熙照护工作台"><img src="./assets/favicon.png" width="42" height="42" alt="">
     <span><span class="brand-name">医熙照护</span><span class="brand-en">HEALUX</span></span></a>
-    <nav aria-label="主菜单"><div class="nav-block"><p class="nav-heading">日常运营</p><div class="nav-list">${['dashboard', 'caregivers', 'orders', 'visits', 'service'].map(nav).join('')}</div></div>
-    ${role === 'admin' ? `<div class="nav-block"><p class="nav-heading">经营分析</p><div class="nav-list">${nav('reports')}</div></div>` : ''}</nav>
+    <nav aria-label="主菜单"><div class="nav-block"><p class="nav-heading">日常运营</p><div class="nav-list">${['dashboard', 'caregivers', 'orders', 'visits','dispatch', 'service'].filter(visible).map(nav).join('')}</div></div>
+    <div class="nav-block"><div class="nav-list">${['reports','settings'].filter(visible).map(nav).join('')}</div></div></nav>
     <div class="sidebar-bottom"><span class="demo-dot" aria-hidden="true"></span>管理端演示</div>`;
 }
 function header() {
   return `<div class="breadcrumb"><button type="button" class="icon-button mobile-menu" aria-label="打开主菜单" aria-expanded="${mobileOpen}" ${action('mobile-menu')}>${icon('menu')}</button>
     <span>运营管理后台</span><span class="crumb-divider" aria-hidden="true">/</span><strong>${pages[activePage].label}</strong></div>
     <div class="top-actions"><button type="button" class="icon-button" aria-label="全局搜索" title="全局搜索" ${action('search')}>${icon('search')}</button>
-    <details class="role-picker"><summary class="role-summary" aria-label="切换演示角色，当前${roles[role]}"><span class="role-icon">${icon('person', 'small')}</span><span>${roles[role]}</span>${icon('down', 'small')}</summary>
-    <div class="role-menu">${Object.entries(roles).map(([value, label]) =>
-      `<button type="button" aria-pressed="${role === value}" ${action('role', { value })}>${icon(value === 'admin' ? 'report' : 'person', 'small')}${label}${role === value ? icon('check', 'small') : ''}</button>`).join('')}
+    <details class="role-picker"><summary class="role-summary" aria-label="切换演示角色，当前${esc(actor())}"><span class="role-icon">${icon('person', 'small')}</span><span>${esc(actor())}</span>${icon('down', 'small')}</summary>
+    <div class="role-menu">${state.accounts.filter(a=>a.active).map(({id:value,name:label}) =>
+      `<button type="button" aria-pressed="${role === value}" ${action('role', { value })}>${icon(value === 'admin' ? 'report' : 'person', 'small')}${esc(label)}${role === value ? icon('check', 'small') : ''}</button>`).join('')}
     <hr><button type="button" ${action('reset')}>${icon('reset', 'small')}重置演示数据</button></div></details></div>`;
 }
 function renderPage({ shell = true } = {}) {
   activePage = currentPage();
+  if(activePage==='locked') {
+    topbar.innerHTML=state.accounts.filter(a=>a.active).map(a=>button(a.name,action('role',{value:a.id}))).join('');
+    sidebar.innerHTML='';content.textContent='该演示账号已停用，请切换账号。';return;
+  }
   document.title = pages[activePage].label + ' · 医熙照护';
   if (shell) {
     sidebar.innerHTML = navigation();
     topbar.innerHTML = header();
   }
-  content.innerHTML = activePage === 'dashboard' ? dashboard(state, role) :
+  content.innerHTML = activePage==='dispatch' ? dispatchPage(state,queueTab,can('dispatch')) :
+    activePage==='settings' ? settingsPage(state,can('manage')) : activePage === 'dashboard' ? dashboard(state, role) :
     activePage === 'reports' ? reports(state, filters.reports) : listPage(state, activePage, filters[activePage]);
+  if(!can('export')) content.querySelectorAll('[data-task="xlsx"],[data-action="export"]').forEach(b=>b.remove());
 }
 function renderListResults() {
   const result = content.querySelector('#list-results');
@@ -101,7 +115,7 @@ function notification(message) {
 }
 const find = (model, kind, id) => model[detailCollections[kind]]?.find(item => item.id === id);
 function showDetail(kind, id, fromHistory = false) {
-  if (!find(state, kind, id)) return;
+  if (!visible(detailMenu[kind]) || !find(state, kind, id)) return;
   if (modal.open) modal.close();
   if (activeDetail && drawer.open && !fromHistory && (activeDetail.kind !== kind || activeDetail.id !== id)) detailTrail.push(activeDetail);
   if (!drawer.open) detailTrail = [];
@@ -119,7 +133,8 @@ function updateDetail(resetScroll = false) {
     return;
   }
   const scroll = resetScroll ? 0 : drawer.querySelector('.drawer-main')?.scrollTop || 0;
-  drawer.innerHTML = renderDetail(state, kind, item, role === 'operator');
+  drawer.innerHTML = renderDetail(state, kind, item, can('operate') || can('refund'));
+  drawer.querySelectorAll('[data-form]').forEach(b=>{if(!can(operationPermission(b.dataset.form))) b.remove()});
   if (detailTrail.length) {
     drawer.querySelector('.dialog-head').insertAdjacentHTML('afterbegin',
       button('返回', action('detail-back'), 'text'));
@@ -163,28 +178,30 @@ function openModal(title, body, submitLabel, onSubmit) {
 }
 function writeState(update) {
   const write = () => {
-    const draft = structuredClone(readState() || state);
+    const draft = prepare(structuredClone(readState() || state));
     const result = update(draft);
-    persist(DATA_KEY, JSON.stringify(draft));
-    state = draft;
-    renderPage({ shell: false });
+    state = confirmDue(draft);
+    persist(DATA_KEY, JSON.stringify(state));
+    renderPage();
     updateDetail();
     return result;
   };
   return navigator.locks ? navigator.locks.request(DATA_KEY, write) : Promise.resolve().then(write);
 }
+function operationPermission(name) {return ['request-refund','refund-result'].includes(name)?'refund':'operate'}
 function showOperation(formName) {
-  if (role !== 'operator' || !activeDetail) return;
+  if (!can(operationPermission(formName)) || !activeDetail) return;
   const { kind, id } = activeDetail;
   const item = find(state, kind, id);
   const configuration = operationForm(formName, kind, item, state);
   if (!configuration) return;
   openModal(configuration.title, configuration.body, configuration.submit, async form => {
-    if (role !== 'operator') throw Error('请切换至运营人员后操作。');
+    if (!can(operationPermission(formName))) throw Error('当前账号没有操作权限');
     const message = await writeState(draft => {
+      if(!access(draft,role).powers.includes(operationPermission(formName))) throw Error('授权已更新');
       const latest = find(draft, kind, id);
       if (!latest) throw Error('此记录已不存在。');
-      return applyOperation(formName, kind, latest, draft, form, demoTimestamp());
+      return applyOperation(formName, kind, latest, draft, form, demoTimestamp(), actor());
     });
     notification(message);
   });
@@ -199,7 +216,7 @@ function globalSearchResults(query) {
     ...state.visits.map(item => ['visit', item.id, '上门任务', [getOrder(state, item.orderId).service, item.id, item.date]]),
     ...state.cases.map(item => ['case', item.id, '工单', [item.title, item.id, item.kind]]),
     ...state.refunds.map(item => ['refund', item.id, '退款', [item.reason, item.id, item.orderId]])
-  ].filter(([, , , fields]) => matches(fields)).slice(0, 12);
+  ].filter(([kind, , , fields]) => visible(detailMenu[kind]) && matches(fields)).slice(0, 12);
   return records.length ? records.map(([kind, id, label, fields]) =>
     `<button type="button" class="search-result" ${openAction(kind, id)}>${esc(label)} · ${esc(fields[0])}<span class="subtext">${esc(id)}</span></button>`).join('') :
     empty('未找到相关记录', '可以换一个关键词。');
@@ -210,7 +227,7 @@ function showSearch() {
   modal.querySelector('input').focus();
 }
 function showReportDay(day) {
-  if (role !== 'admin') return;
+  if (!visible('reports')) return;
   const records = reportData(state, filters.reports);
   const groups = [
     ['order', '新增订单', records.orders.filter(item => item.createdAt.startsWith(day)), item => item.customer + ' · ' + item.service],
@@ -224,7 +241,7 @@ function showReportDay(day) {
   openModal(day + ' 业务明细', `<div class="search-results">${items.join('') || empty('当日无业务记录', '可选择其他统计日期。')}</div>`);
 }
 function exportReport() {
-  if (role !== 'admin') return;
+  if (!visible('reports') || !can('export')) return;
   const { daily } = reportData(state, filters.reports);
   const csv = [['日期', '新增订单', '护工接单', '上门完工', '履约异常', '投诉', '成功退款金额（元）'],
     ...daily.map(row => [row.day, row.orders, row.accepted, row.done, row.exception, row.complaints, row.refunds.toFixed(2)])]
@@ -240,23 +257,25 @@ function exportReport() {
   notification('报表已导出');
 }
 function switchRole(value) {
-  if (!Object.hasOwn(roles, value)) return;
+  if (!state.accounts.some(a=>a.id===value && a.active)) return;
   role = value;
   persist(ROLE_KEY, role);
-  topbar.querySelector('.role-picker').open = false;
-  goTo(role === 'admin' ? 'reports' : 'dashboard');
-  notification('已切换为' + roles[role]);
+  renderPage();
+  goTo(visible('reports') ? 'reports' : access(state,role).menus[0]);
+  notification('已切换为' + actor());
 }
 function confirmReset() {
   topbar.querySelector('.role-picker').open = false;
   openModal('重置演示数据', '<p class="info-box">恢复预置样例，并清除在当前浏览器保存的演示改动。</p>', '确认重置', async () => {
-    await writeState(draft => { Object.assign(draft, makeSeed()); });
+    await writeState(draft => { Object.assign(draft, prepare(makeSeed())); });
     filters = structuredClone(filterDefaults);
     renderPage();
     notification('已恢复预置样例');
   });
 }
 const handlers = {
+  queue:({key})=>{queueTab=key;goTo('dispatch')},
+  platform:({task,id})=>platformDialog({s:state,can,actor:actor(),modal:openModal,write:writeState,allowed:(d,p)=>access(d,role).powers.includes(p)},task,id),
   route: ({ route, filter, date }) => goTo(route, filter, date),
   role: ({ value }) => switchRole(value),
   open: ({ kind, id }) => showDetail(kind, id),
@@ -334,8 +353,8 @@ window.addEventListener('hashchange', () => {
 });
 window.addEventListener('storage', event => {
   if (event.key !== DATA_KEY) return;
-  state = readState() || makeSeed();
-  renderPage({ shell: false });
+  state = confirmDue(prepare(readState() || makeSeed()));
+  renderPage();
   updateDetail();
 });
 renderPage();

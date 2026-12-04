@@ -2,7 +2,7 @@ export const TODAY = '2026-12-01';
 export const DEFAULT_SUPPLIER = 'SUP-001';
 
 export const labels = {
-  pending: '待审核', approved: '已通过', rejected: '已驳回',
+  unassigned:'待安排', assigned:'待回应', pending: '待审核', approved: '已通过', rejected: '已驳回',
   online: '已上线', offline: '未上线', accepting: '可接单', paused: '暂停接单',
   waiting: '待接单', confirmed: '待服务', in_service: '服务中', review: '待评价',
   completed: '已完成', declined: '已拒单', cancelled: '已取消',
@@ -104,7 +104,17 @@ export function paymentStatus(state, order) {
 
 export function refundableAmount(state, order) {
   if (order.payment !== 'paid') return 0;
-  return Math.max(0, Math.round(order.amount * 100 - state.refunds
+  return Math.max(0, Math.round((order.snapshot ? refundBreakdown(state,order).max : order.amount) * 100 - state.refunds
     .filter(item => item.orderId === order.id && ['processing', 'success'].includes(item.status))
     .reduce((sum, item) => sum + Math.round(item.amount * 100), 0)) / 100);
+}
+
+export function refundBreakdown(s,o) {
+  const valid=s.visits.filter(t=>t.orderId===o.id && t.status!=='cancelled');
+  const used=valid.filter(t=>['serving','done'].includes(t.status));
+  const reserved=valid.filter(t=>!used.includes(t));
+  const terms=o.snapshot;
+  const incurred=used.length*o.amount/terms.count;
+  const fee=reserved.filter(v=>new Date(v.date+'T'+v.start+':00')-new Date(TODAY+'T10:00:00')<terms.late*3600000).length*terms.fee;
+  return {used:used.length,reserved:reserved.length,available:Math.max(0,terms.count-valid.length),incurred,fee,max:Math.max(0,Math.round((o.amount-incurred-fee)*100)/100)};
 }

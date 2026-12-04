@@ -1,7 +1,9 @@
+import {queue} from './phase.js';
 import { TODAY, labels, paymentStatus } from './data.js';
 import { esc, icon, money, typeName, caregiverName, getOrder, shortDay, pill, button, action, openAction, routeAction, detailLink, empty, option, table, panelHeading, pageTitle, asText } from './ui.js';
 
 export const pages = {
+  dispatch:{label:'派单与确认',icon:'calendar'},settings:{label:'平台设置',icon:'grid'},
   dashboard: { label: '工作台', icon: 'grid' },
   caregivers: { label: '护工管理', icon: 'users', note: '查看护工资料、审核信息，并管理上线和接单状态。' },
   orders: { label: '订单管理', icon: 'order', note: '跟进预约、支付和售后，查看整笔订单的进度。' },
@@ -48,6 +50,11 @@ export function dashboard(state, role) {
     { label: '待处理工单', value: casesOpen, hint: `含 ${state.cases.filter(item => item.status !== 'closed' && item.priority === '紧急').length} 件紧急事项`, glyph: 'support', tone: 'amber', attrs: routeAction('service', 'active') }
   ];
   const tasks = [
+    ['两小时内待派 / 待回应','按服务开始时间筛选',queue(state,'urgent').length,'clock','amber',action('queue',{key:'urgent'})],
+    ['待安排服务','尚未指定护工',queue(state,'unassigned').length,'order','amber',action('queue',{key:'unassigned'})],
+    ['拒单重派','为原服务单重新安排人员',queue(state,'declined').length,'users','rose',action('queue',{key:'declined'})],
+    ['临近上门','两小时内将开始的服务',queue(state,'near').length,'calendar','sky',action('queue',{key:'near'})],
+    ['超时未到场','跟进实际到场结果',queue(state,'late').length,'alert','rose',action('queue',{key:'late'})],
     ['跟进接单', '确认待接预约的进度', pendingOrders, 'clock', 'amber', routeAction('orders', 'waiting')],
     ['处理履约异常', '查看异常与超时上门任务', missingVisits, 'alert', 'rose', routeAction('visits', 'exception', TODAY)],
     ['审核护工资料', '核对新提交的资质材料', pendingCaregivers, 'verify', 'lavender', routeAction('caregivers', 'pending')],
@@ -59,7 +66,7 @@ export function dashboard(state, role) {
     return `<button type="button" class="agenda-row" ${openAction('visit', item.id)}>
       <span class="agenda-time"><strong>${item.start}</strong><small>${item.end}</small></span>
       <span class="agenda-line ${tone}" aria-hidden="true"></span>
-      <span class="agenda-info"><strong>${esc(order.service)}</strong><small>${esc(caregiverName(state, order.caregiverId))} · ${esc(order.area)} · ${esc(order.customer)}</small></span>${pill(item.status)}
+      <span class="agenda-info"><strong>${esc(order.service)}</strong><small>${esc(caregiverName(state, item.worker ?? order.caregiverId))} · ${esc(order.area)} · ${esc(order.customer)}</small></span>${pill(item.status)}
     </button>`;
   }).join('');
   return pageTitle('工作台', role === 'admin' ? '查看今日运营概况及业务进度。' : '查看今天的运营待办和上门安排。',
@@ -86,7 +93,7 @@ export function listPage(state, page, filter) {
   const config = pages[page];
   const pageTabs = tabs[page].map(([value, label]) =>
     `<button type="button" aria-pressed="${value === filter.tab}" ${action('filter-tab', { value })}>${label}</button>`).join('');
-  const type = page === 'orders' ? `<select data-filter="type" aria-label="订单类型">${option('all', '全部类型', filter.type)}${option('single', '单次', filter.type)}${option('bundle', '包月', filter.type)}</select>` : '';
+  const type = page === 'orders' ? `<select data-filter="type" aria-label="订单类型">${option('all', '全部类型', filter.type)}${option('single', '单次', filter.type)}${option('card','次卡',filter.type)}${option('bundle', '包月', filter.type)}</select>` : '';
   const date = page === 'visits' ? `<input class="date-field" type="date" value="${esc(filter.date)}" data-filter="date" aria-label="上门日期">${button(filter.date ? '全部日期' : '回到今日', action('toggle-date'), 'secondary')}` : '';
   return pageTitle(config.label, config.note) + `<section class="panel" aria-label="${config.label}列表">
     <div class="tab-strip" aria-label="状态筛选">${pageTabs}</div>
@@ -126,14 +133,14 @@ export function listResults(state, page, filter) {
       const matches = tab === 'all' || item.status === tab || (tab === 'progress' && ['enroute', 'checked', 'serving'].includes(item.status)) ||
         (tab === 'exception' && item.status === 'late');
       return matches && (!filter.date || filter.date === item.date) &&
-        byQuery(query, [item.id, order.id, order.service, caregiverName(state, order.caregiverId), order.customer]);
+        byQuery(query, [item.id, order.id, order.service, caregiverName(state, item.worker ?? order.caregiverId), order.customer]);
     }).sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
     columns = ['上门服务单', '约定时段', '护工 / 区域', '状态', '实际签到', '操作'];
     buildRow = item => {
       const order = getOrder(state, item.orderId);
       return [detailLink('visit', item.id) + `<span class="subtext">${esc(order.service)}</span>`,
         asText(item.start + '–' + item.end) + `<span class="subtext">${esc(item.date)}</span>`,
-        esc(caregiverName(state, order.caregiverId)) + `<span class="subtext">${esc(order.area)}</span>`,
+        esc(caregiverName(state, item.worker ?? order.caregiverId)) + `<span class="subtext">${esc(order.area)}</span>`,
         pill(item.status), asText(item.checkIn), button('详情', openAction('visit', item.id), 'text')];
     };
   }
@@ -215,10 +222,10 @@ export function reports(state, filter) {
     { label: '上门完工率', value: share(totals.done, totals.planned), hint: `${totals.done} / ${totals.planned} 次排定上门`, glyph: 'check', tone: 'lavender' },
     { label: '成功退款金额', value: money(totals.refunds), hint: `投诉 ${totals.complaints} 件 · 履约异常 ${totals.exception} 次`, glyph: 'wallet', tone: 'amber' }
   ];
-  return pageTitle('数据报表', pages.reports.note, button('导出 CSV', action('export'), 'secondary', icon('download', 'small'))) +
+  return pageTitle('数据报表', pages.reports.note, button('导出 Excel 明细',action('platform',{task:'xlsx'}),'secondary',icon('download','small')) + button('导出汇总 CSV', action('export'), 'secondary')) +
     `<div class="panel report-filter" aria-label="报表筛选">
       <div class="filter-field"><label for="report-period">统计周期</label><select id="report-period" data-filter="period">${option('7', '最近 7 天', filter.period)}${option('14', '最近 14 天', filter.period)}</select></div>
-      <div class="filter-field"><label for="report-type">订单类型</label><select id="report-type" data-filter="type">${option('all', '全部类型', filter.type)}${option('single', '单次', filter.type)}${option('bundle', '包月', filter.type)}</select></div>
+      <div class="filter-field"><label for="report-type">订单类型</label><select id="report-type" data-filter="type">${option('all', '全部类型', filter.type)}${option('single', '单次', filter.type)}${option('card','次卡',filter.type)}${option('bundle', '包月', filter.type)}</select></div>
       <div class="filter-field"><label for="report-service">服务项目</label><select id="report-service" data-filter="service">${option('all', '全部项目', filter.service)}${[...new Set(state.orders.map(item => item.service))].map(service => option(service, service, filter.service)).join('')}</select></div>
       <span class="quiet">${daily[0].day} 至 ${TODAY}</span>
     </div>

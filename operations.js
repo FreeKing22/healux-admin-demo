@@ -1,4 +1,5 @@
 import { TODAY, refundableAmount } from './data.js';
+import {refundBreakdown} from './data.js';
 import { esc, money, option } from './ui.js';
 
 const noteField = (name = 'note', label = '跟进说明', placeholder = '', value = '') =>
@@ -14,17 +15,37 @@ const followForm = (title, field = noteField()) => ({
 });
 
 const operations = {
+  qualification:{
+    kind:'caregiver',setup:item=>({title:'签约与关键技能复审',submit:'保存',body:
+      selectField('signed','签约状态',[['yes','已签约'],['no','未签约']],item.signed?'yes':'no')+
+      inputField('expiry','体检有效期',item.healthExpiry,'required type="date"')+
+      (item.pendingSkill?selectField('skill','复审 '+item.pendingSkill,[['keep','待核实'],['pass','通过'],['reject','驳回']]):'')+noteField('note','核实意见')}),
+    run:({item,form,add})=>{
+      item.signed=form.get('signed')==='yes';item.healthExpiry=required(form,'expiry');
+      if(!item.signed || item.healthExpiry<TODAY){item.live=false;item.accepts=false}
+      if(item.pendingSkill && ['pass','reject'].includes(form.get('skill'))){
+        if(form.get('skill')==='pass')item.skills=Array.from(new Set((item.skills+'、'+item.pendingSkill).split('、'))).join('、');
+        item.pendingSkill='';
+      }
+      add(item,'签约与资质核实',required(form,'note'));return '审核记录已保存';
+    }
+  },
   'edit-caregiver': {
     kind: 'caregiver', setup: item => ({
       title: '修改护工资料', submit: '保存资料', body: inputField('name', '护工姓名', item.name, 'required maxlength="24"') +
         inputField('area', '服务区域', item.area, 'required maxlength="60"') +
         inputField('skills', '服务项目', item.skills, 'required maxlength="100"') +
+        inputField('proof','关键技能变更证明（修改技能时填写）','','maxlength="120"') +
         inputField('years', '从业年限', item.years, 'type="number" required min="0" max="70" step="1"')
     }),
     run: ({ item, form, add }) => {
       const years = Number(form.get('years'));
       if (!Number.isInteger(years) || years < 0 || years > 70) throw Error('请填写有效的从业年限。');
-      Object.assign(item, { name: required(form, 'name'), area: required(form, 'area'), skills: required(form, 'skills'), years });
+      const skills = required(form, 'skills');
+      if(skills!==item.skills) {
+        item.pendingSkill=skills;item.skillProof=required(form,'proof');
+      }
+      Object.assign(item, { name: required(form, 'name'), area: required(form, 'area'), years });
       add(item, '资料已修改', '更新了基础资料与服务信息。');
       return '护工资料已保存';
     }
@@ -59,6 +80,7 @@ const operations = {
     run: ({ item, form, add }) => {
       const online = form.get('target') === 'online';
       if (online === item.live) throw Error('上线状态已发生变化，请重新打开详情。');
+      if(online && (!item.signed || item.healthExpiry<TODAY)) throw Error('请先核对签约与体检有效期');
       if (online && item.audit !== 'approved') throw Error('资料审核通过后才可上线。');
       item.live = online;
       if (!online) item.accepts = false;
@@ -141,7 +163,7 @@ const operations = {
       const balance = refundableAmount(state, item);
       return {
         title: '发起退款', submit: '提交退款申请',
-        body: info('本单可退 ' + money(balance) + '。此操作模拟原路退款，不会实际转账。') +
+        body: info('购买时规则 · 已履约 '+refundBreakdown(state,item).used+' 次，已预约未用 '+refundBreakdown(state,item).reserved+' 次，未预约 '+refundBreakdown(state,item).available+' 次。已发生 '+money(refundBreakdown(state,item).incurred)+'，扣除上门费 '+money(refundBreakdown(state,item).fee)+'。') + info('本单可退 ' + money(balance) + '。此操作模拟原路退款，不会实际转账。') +
           inputField('amount', '本次退款金额（元）', balance.toFixed(2), `type="number" required min="0.01" max="${balance}" step="0.01"`) +
           noteField('reason', '退款原因', '记录退款原因')
       };
@@ -200,10 +222,10 @@ export function operationForm(name, kind, item, state) {
   return operation?.kind === kind ? operation.setup(item, state) : null;
 }
 
-export function applyOperation(name, kind, item, state, form, at) {
+export function applyOperation(name, kind, item, state, form, at, actor = '运营人员') {
   const operation = operations[name];
   if (operation?.kind !== kind) throw Error('此操作不可用。');
-  const add = (record, title, note) => record.history.unshift({ at, title, note });
+  const add = (record, title, note) => record.history.unshift({ at, title:actor+' · '+title, note });
   return operation.run({ item, state, form, at, add });
 }
 

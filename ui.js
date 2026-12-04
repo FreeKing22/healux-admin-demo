@@ -5,7 +5,7 @@ export const esc = value => String(value ?? '').replace(/[&<>"']/g, symbol => ({
 }[symbol]));
 export const icon = (name, size = '') => `<span aria-hidden="true" class="icon ${size}" style="--glyph:url('./assets/${name}.png')"></span>`;
 export const money = value => '¥' + Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const typeName = type => type === 'bundle' ? '包月' : '单次';
+export const typeName = type => type === 'bundle' ? '包月' : type==='card'?'次卡':'单次';
 export const caregiverName = (state, id) => state.caregivers.find(person => person.id === id)?.name || '待安排';
 export const getOrder = (state, id) => state.orders.find(order => order.id === id);
 export const shortDay = day => day.slice(5).replace('-', '/');
