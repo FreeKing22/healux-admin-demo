@@ -184,6 +184,14 @@ const operations = {
       return '退款已提交，等待演示渠道回执';
     }
   },
+  'reversal-result': {
+    kind:'refund',setup:()=>({title:'模拟分账回退回执',submit:'记录回执',body:info('记录原护理公司收款的服务费回退结果。')}),
+    run:({item,at,add})=>{
+      if(item.status!=='success' || item.reversalStatus!=='回退处理中') throw Error('没有待处理的分账回退');
+      item.reversalStatus='已回退';item.reversalAt=at;item.reversalId='RT-'+item.id;
+      add(item,'分账回退到账',item.reversalId);return '已记录分账回退到账';
+    }
+  },
   'refund-result': {
     kind: 'refund', setup: () => ({
       title: '模拟支付渠道回执', submit: '应用模拟回执',
@@ -195,7 +203,7 @@ const operations = {
       const result = form.get('result');
       if (!['success', 'failed'].includes(result)) throw Error('请选择退款渠道结果。');
       item.status = result;
-      if (result === 'success') item.successAt = at;
+      if (result === 'success') {item.successAt=at;item.reversalStatus='回退处理中'}
       const title = result === 'success' ? '退款成功' : '退款失败';
       add(item, title, '已收到演示支付渠道回执。');
       const order = state.orders.find(record => record.id === item.orderId);

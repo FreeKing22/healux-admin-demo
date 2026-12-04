@@ -188,7 +188,7 @@ function writeState(update) {
   };
   return navigator.locks ? navigator.locks.request(DATA_KEY, write) : Promise.resolve().then(write);
 }
-function operationPermission(name) {return ['request-refund','refund-result'].includes(name)?'refund':'operate'}
+function operationPermission(name) {return ['request-refund','refund-result','reversal-result'].includes(name)?'refund':'operate'}
 function showOperation(formName) {
   if (!can(operationPermission(formName)) || !activeDetail) return;
   const { kind, id } = activeDetail;

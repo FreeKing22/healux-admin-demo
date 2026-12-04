@@ -103,10 +103,10 @@ function refundDetails(state,item, canOperate) {
     body: section('退款信息', fields([
       ['关联订单', detailLink('order', item.orderId)], ['退款金额', money(item.amount)],
       ['当前结果', pill(item.status)], ['申请时间', asText(item.createdAt)],
-      ['收款方',asText(getOrder(state,item.orderId).snapshot.merchant)],['平台分账回退',item.status==='success'?money(item.amount*getOrder(state,item.orderId).snapshot.share/100):'待渠道确认'],['原退款渠道', '微信支付（演示）'], ['成功回执时间', asText(item.successAt)]
+      ['收款方',asText(getOrder(state,item.orderId).snapshot.merchant)],['平台分账回退',(item.reversalStatus || (item.status==='success'?'已回退':'待退款回执'))+' · '+money(item.amount*getOrder(state,item.orderId).snapshot.share/100)],['原退款渠道', '微信支付（演示）'], ['成功回执时间', asText(item.successAt)]
     ])) + section('退款原因', info(item.reason)) + section('处理记录', history(item.history)) +
       (item.status === 'processing' ? section('演示回执', info('可模拟支付渠道返回成功或失败。此操作只更新本地演示数据。')) : ''),
-    buttons: canOperate && item.status === 'processing' ? [operation('模拟渠道回执', 'refund-result', 'primary')] : []
+    buttons: canOperate && item.reversalStatus==='回退处理中' ? [operation('模拟分账回退回执','reversal-result','primary')] : canOperate && item.status === 'processing' ? [operation('模拟渠道回执', 'refund-result', 'primary')] : []
   };
 }
 

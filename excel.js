@@ -2,15 +2,18 @@ import {caregiverName,esc} from './ui.js';
 import {labels} from './data.js';
 export function ledger(s,start,end,worker) {
   const within=d=>d && d.slice(0,10)>=start && d.slice(0,10)<=end;
-  const visits=[['服务单','订单','日期','开始','结束','实际护工','状态','服务记录']];
+  const visits=[['服务单','订单','日期','开始','结束','实际护工','状态','服务记录','本次服务金额（元）']];
   const money=[['流水号','订单','日期','类型','收款方','金额','平台分账 / 回退','状态']];
-  for(const v of s.visits.filter(v=>within(v.date) && (!worker || worker===v.worker)))
-    visits.push([v.id,v.orderId,v.date,v.start,v.end,caregiverName(s,v.worker),labels[v.status]||v.status,v.note]);
+  for(const v of s.visits.filter(v=>within(v.date) && (!worker || worker===v.worker))) {
+    const order=s.orders.find(o=>o.id===v.orderId);
+    const perVisit=Math.round(order.amount*100/order.snapshot.count)/100;
+    visits.push([v.id,v.orderId,v.date,v.start,v.end,caregiverName(s,v.worker),labels[v.status]||v.status,v.note,perVisit]);
+  }
   for(const o of s.orders) {
     if(o.payment==='paid' && within(o.createdAt)) money.push(['WX-'+o.id,o.id,o.createdAt,'收款',o.snapshot.merchant,o.amount,Math.round(o.amount*o.snapshot.share)/100,'已收款']);
     for(const r of s.refunds.filter(r=>r.orderId===o.id && within(r.successAt || r.createdAt))) {
       money.push([r.id,o.id,r.successAt||r.createdAt,'退款',o.snapshot.merchant,r.status==='success'?-r.amount:0,
-        r.status==='success'?-Math.round(r.amount*o.snapshot.share)/100:0,labels[r.status]]);
+        r.status==='success' && (!r.reversalStatus || r.reversalStatus==='已回退')?-Math.round(r.amount*o.snapshot.share)/100:0,labels[r.status]]);
     }
   }
   return [visits,money];
